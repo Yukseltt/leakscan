@@ -244,6 +244,42 @@ class ScanTests(unittest.TestCase):
         finally:
             repo.close()
 
+    def test_sensitive_file_under_non_ascii_path_found_in_history(self):
+        self.repo.write("şirket/.env", "X=1\n")
+        self.repo.write('odd"name/.env', "X=1\n")
+        self.repo.commit("add")
+        self.repo.sh("rm", "-q", "şirket/.env", 'odd"name/.env')
+        self.repo.commit("remove")
+        code, report = run(self.repo.root)
+        self.assertEqual(code, 2, report["findings"])
+        wheres = sorted(loc for f in report["findings"] if f["rule"] == "sensitive-file (history)" for loc in f["locations"])
+        self.assertTrue(any(w.startswith("şirket/.env") for w in wheres), wheres)
+        self.assertTrue(any(w.startswith('odd"name/.env') for w in wheres), wheres)
+
+    def test_token_in_very_long_line_is_found(self):
+        self.repo.write("bundle.min.js", "var a=1;" * 4000 + "t='{}';".format(GH) + "\n")
+        code, report = run(self.repo.root, "--no-history")
+        self.assertEqual(code, 2)
+        self.assertIn("github-token", rules(report))
+
+    def test_usage_error_exits_3_not_block(self):
+        with redirect_stdout(io.StringIO()):
+            with open(os.devnull, "w") as devnull:
+                stderr, sys.stderr = sys.stderr, devnull
+                try:
+                    code = scan.main([self.repo.root, "--max-mb", "abc"])
+                finally:
+                    sys.stderr = stderr
+        self.assertEqual(code, 3)
+
+    def test_non_utf8_console_still_prints_verdict(self):
+        self.repo.write("şirket/a.py", "T = '{}'\n".format(GH))
+        env = dict(os.environ, PYTHONIOENCODING="ascii", PYTHONDONTWRITEBYTECODE="1")
+        script = os.path.join(os.path.dirname(__file__), "..", "scripts", "scan.py")
+        out = subprocess.run([sys.executable, script, self.repo.root, "--no-history"], capture_output=True, env=env)
+        self.assertEqual(out.returncode, 2, out.stderr)
+        self.assertIn(b"LEAKSCAN: BLOCK", out.stdout)
+
     def test_missing_directory_returns_usage_error(self):
         self.assertEqual(scan.main([os.path.join(self.repo.root, "nope")]), 3)
 

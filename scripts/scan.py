@@ -106,12 +106,35 @@ def tc_kimlik_valid(digits):
 
 def git(root, *args):
     try:
-        out = subprocess.run(["git", "-C", root] + list(args), capture_output=True, check=False)
+        out = subprocess.run(["git", "-C", root, "-c", "core.quotepath=off"] + list(args), capture_output=True, check=False)
     except OSError:
         return None
     if out.returncode != 0:
         return None
     return out.stdout.decode("utf-8", errors="replace")
+
+
+def unquote_path(path):
+    # git still quotes paths with tabs, quotes or backslashes as C strings
+    if len(path) >= 2 and path[0] == '"' and path[-1] == '"':
+        raw = path[1:-1].encode("latin-1", errors="backslashreplace").decode("unicode_escape")
+        return raw.encode("latin-1", errors="replace").decode("utf-8", errors="replace")
+    return path
+
+
+def git_lines(root, *args):
+    # Stream git output line by line so large histories are not held in memory
+    try:
+        proc = subprocess.Popen(["git", "-C", root, "-c", "core.quotepath=off"] + list(args),
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return
+    try:
+        for raw in proc.stdout:
+            yield raw.decode("utf-8", errors="replace").rstrip("\r\n")
+    finally:
+        proc.stdout.close()
+        proc.wait()
 
 
 def load_ignore(root):
@@ -163,12 +186,13 @@ class Scanner:
 
     def scan_text(self, where, text, line_offset=0):
         for number, line in enumerate(text.splitlines(), start=1 + line_offset):
-            if ALLOW_MARKER in line or len(line) > 20000:
+            if ALLOW_MARKER in line:
                 continue
             self.scan_line(where, number, line)
 
     def scan_line(self, where, number, line):
         hit_spans = []
+        secrets_only = len(line) > 20000  # minified files: provider tokens only, skip the noisy rules
         for rule, pattern in SECRET_PATTERNS:
             for m in re.finditer(pattern, line):
                 value = m.group(0)
@@ -182,6 +206,8 @@ class Scanner:
                     continue
                 hit_spans.append(m.span())
                 self.add(HIGH, rule, where, number, redact(value))
+        if secrets_only:
+            return
         for m in GENERIC_ASSIGNMENT.finditer(line):
             group = 2 if m.group(2) is not None else 3
             if any(a <= m.start(group) < b for a, b in hit_spans):
@@ -255,16 +281,18 @@ class Scanner:
         self.scan_text(rel, data.decode("utf-8", errors="replace"))
 
     def scan_history(self):
-        log = git(self.root, "log", "--all", "-p", "--no-color", "--unified=0", "--no-ext-diff", "--format=@@COMMIT %H")
-        if log is None:
+        if git(self.root, "rev-parse", "--git-dir") is None:
             return False
+        log = git_lines(self.root, "log", "--all", "-p", "--no-color", "--unified=0", "--no-ext-diff", "--format=@@COMMIT %H")
         commit, path, number = "", "", 0
-        for raw in log.splitlines():
+        for raw in log:
             if raw.startswith("@@COMMIT "):
                 commit = raw[9:17]
                 self.commit = commit
             elif raw.startswith("+++ "):
-                path = raw[6:] if raw.startswith("+++ b/") else raw[4:]
+                path = unquote_path(raw[4:])
+                if path.startswith("b/"):
+                    path = path[2:]
                 if path != "/dev/null":
                     base = os.path.basename(path)
                     if not base.endswith(SAFE_FILE_SUFFIXES):
@@ -336,7 +364,10 @@ def main(argv=None):
     parser.add_argument("--owner", action="append", default=[], help="a name to flag as personal data (repeatable)")
     parser.add_argument("--max-mb", type=float, default=5.0, help="files above this size are reported, not scanned")
     parser.add_argument("--json", action="store_true")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code == 0 else 3  # keep 2 for BLOCK only
 
     root = os.path.abspath(args.path)
     if not os.path.isdir(root):
@@ -386,5 +417,20 @@ def main(argv=None):
     return {"CLEAN": 0, "WARN": 1, "BLOCK": 2}[result]
 
 
+def entry():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")  # non-UTF-8 consoles must not crash the report
+        except (AttributeError, ValueError):
+            pass
+    try:
+        return main()
+    except KeyboardInterrupt:
+        return 3
+    except Exception as exc:  # any crash is an error, never a WARN or CLEAN
+        print("leakscan: error: {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
+        return 3
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(entry())
