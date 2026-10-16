@@ -1,0 +1,2 @@
+# The test suite contains fake personal data and URL credentials on purpose.
+tests/test_scan.py
