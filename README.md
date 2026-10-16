@@ -14,8 +14,8 @@ and never rewrites history or force pushes without your approval.
 
 | Severity | Examples |
 |---|---|
-| High | GitHub, GitLab, AWS, Google, OpenAI, Anthropic, Hugging Face, Stripe, Slack, npm, PyPI, SendGrid, Telegram tokens; private keys; JWTs; passwords in URLs; `.env`, key, keystore and Terraform state files; valid Turkish national ID numbers |
-| Medium | Random-looking values assigned to `password`, `secret`, `token`, `api_key`; personal email addresses; local user paths (`/Users/name`, `C:\Users\name`); Turkish mobile numbers; tracked files that are now git-ignored; databases and logs |
+| High | GitHub, GitLab, AWS, Google, OpenAI, Anthropic, Hugging Face, Stripe, Slack, Discord and Slack webhooks, Twilio, npm, PyPI, SendGrid, Telegram tokens; private keys; JWTs; passwords in URLs; `.env`, key, keystore and Terraform state files; valid Turkish national ID numbers |
+| Medium | Random-looking values assigned to `password`, `secret`, `token`, `api_key`; personal email addresses; local user paths (`/Users/name`, `C:\Users\name`); Turkish mobile numbers; tracked files that are now git-ignored; databases and logs; GPS location metadata in photos |
 | Low | Commit author emails, large files, missing `.gitignore`, the owner's name |
 
 Placeholders (`your_api_key_here`, `${TOKEN}`, `<password>`), environment variable
@@ -50,7 +50,7 @@ is installed, the agent uses it as a second layer.
 
 In Claude Code:
 
-```
+```text
 /leakscan
 /leakscan ~/projects/my-app
 ```
@@ -70,7 +70,7 @@ output is `LEAKSCAN: <verdict> high=<n> medium=<n> low=<n>`, easy to use in CI.
 
 Example output:
 
-```
+```text
 [HIGH] github-token (history)       config/settings.py:12@4f2a9c1e  ghp_******  (40 chars)  -- Removed from the files but still in git history.
 [MEDIUM] phone-number-tr            docs/team.md:8  +90 ******  (17 chars)
 [LOW] large-file                    data/raw.csv  48.2 MB
@@ -83,7 +83,7 @@ LEAKSCAN: BLOCK high=1 medium=1 low=1
 - Add `leakscan:allow` in a comment on the line, or
 - list path globs in `.leakscanignore` at the repository root:
 
-```
+```text
 # fake data used by the test suite
 tests/fixtures/*
 ```
