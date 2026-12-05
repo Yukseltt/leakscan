@@ -175,7 +175,7 @@ class ScanTests(unittest.TestCase):
 
     # personal data
     def test_personal_email_and_local_path_warn(self):
-        self.repo.write("notes.md", "mail me: ayse.yilmaz@gmail.com\nlog at /Users/ayse/dev/app\nC:\\Users\\ayse\\app\n")
+        self.repo.write("notes.md", "mail me: sahte.kisi.test@gmail.com\nlog at /Users/ayse/dev/app\nC:\\Users\\ayse\\app\n")
         code, report = run(self.repo.root, "--no-history")
         self.assertEqual(code, 1)
         self.assertTrue({"email-address", "local-user-path"} <= rules(report))
@@ -194,7 +194,7 @@ class ScanTests(unittest.TestCase):
         self.assertEqual([f["line"] for f in hits], [1])
 
     def test_turkish_mobile_number_warns(self):
-        self.repo.write("a.txt", "tel: 0532 123 45 67\n")
+        self.repo.write("a.txt", "tel: 0500 000 00 00\n")
         _, report = run(self.repo.root, "--no-history")
         self.assertIn("phone-number-tr", rules(report))
 
@@ -204,7 +204,7 @@ class ScanTests(unittest.TestCase):
         self.assertIn("owner-name", rules(report))
 
     def test_commit_author_email_is_reported(self):
-        self.repo.sh("config", "user.email", "real.person@gmail.com")
+        self.repo.sh("config", "user.email", "sahte.yazar.test@gmail.com")
         self.repo.write("a.py", "x = 1\n")
         self.repo.commit()
         _, report = run(self.repo.root)
